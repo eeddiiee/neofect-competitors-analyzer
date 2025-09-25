@@ -1,0 +1,3 @@
+competitor_name,company_hq,product_code,product_name,category,remote_rehab_support,fda_status,hcpcs_candidate,msrp_usd
+GripAble,United Kingdom,GRIP-001,GripAble Pro,Hand Rehab,true,Class II,E1399,14999
+Neofect,South Korea,SMART-GLOVE,Neofect Smart Glove,Hand Rehab,true,Class II,E1399,8900

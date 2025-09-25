@@ -1,0 +1,1139 @@
+openapi: 3.0.3
+info:
+  title: 네오펙트 경쟁제품 분석 API
+  version: 0.1.0
+  description: |
+    네오펙트 경쟁제품 데이터 수집·분석·보고 자동화를 위한 내부 API 계약서.
+    관리자(업로드)와 분석가(챗봇/레포트) 역할을 분리하며, 모든 응답은 한국어 메시지를 기본으로 한다.
+servers:
+  - url: https://{env}.neofect-competitor.local/api
+    description: 기본 Next.js App Router 엔드포인트
+    variables:
+      env:
+        default: dev
+        enum: [dev, staging, prod]
+security:
+  - bearerAuth: []
+tags:
+  - name: 업로드
+    description: CSV/Markdown 업로드 및 세션 관리
+  - name: 제품
+    description: 경쟁사 및 제품 데이터 조회
+  - name: 규제·보험
+    description: 규제/보험 프로필 조회
+  - name: 가격·TCO
+    description: 가격 스냅샷과 총소유비용 API
+  - name: 챗봇
+    description: 챗봇 세션 생성 및 조회
+  - name: 레포트
+    description: Markdown/PDF 레포트 생성
+  - name: 커뮤니티
+    description: 소셜 인용 데이터 수집 및 조회
+  - name: 대시보드
+    description: KPI 및 요약 지표 제공
+paths:
+  /upload-sessions:
+    post:
+      tags: [업로드]
+      summary: 업로드 세션 생성
+      description: 관리자가 CSV/MD 업로드를 시작할 때 세션 메타데이터를 기록하고 서명 URL을 발급한다.
+      operationId: createUploadSession
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UploadSessionStartRequest'
+      responses:
+        '201':
+          description: 업로드 세션 생성 성공
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UploadSessionStartResponse'
+        '403':
+          description: 관리자 권한 없음
+        '422':
+          description: 입력 검증 실패
+  /upload-sessions/{sessionId}/complete:
+    post:
+      tags: [업로드]
+      summary: 업로드 완료 및 파싱 트리거
+      description: 파일이 Storage에 업로드된 후 파서 작업을 트리거하고 결과 요약을 반환한다.
+      operationId: completeUploadSession
+      parameters:
+        - $ref: '#/components/parameters/SessionIdParam'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UploadSessionCompleteRequest'
+      responses:
+        '200':
+          description: 파싱이 시작되었거나 완료되었음
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UploadSessionCompleteResponse'
+        '404':
+          description: 세션을 찾을 수 없음
+  /products:
+    get:
+      tags: [제품]
+      summary: 제품 목록 조회
+      description: 카테고리, 경쟁사, 키워드 조건으로 제품을 페이징 조회한다.
+      operationId: listProducts
+      parameters:
+        - in: query
+          name: competitorId
+          schema:
+            type: string
+            format: uuid
+          description: 특정 경쟁사의 제품만 조회
+        - in: query
+          name: category
+          schema:
+            type: string
+          description: 상위 카테고리 필터
+        - in: query
+          name: search
+          schema:
+            type: string
+          description: 제품명/모델명/용도 키워드 검색
+        - in: query
+          name: page
+          schema:
+            type: integer
+            minimum: 1
+            default: 1
+        - in: query
+          name: pageSize
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+      responses:
+        '200':
+          description: 페이징된 제품 목록
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProductListResponse'
+  /products/{productId}:
+    get:
+      tags: [제품]
+      summary: 제품 상세 조회
+      description: 제품 기본 정보, 최신 가격·임상·시장 지표를 통합 조회한다.
+      operationId: getProductDetail
+      parameters:
+        - $ref: '#/components/parameters/ProductIdParam'
+      responses:
+        '200':
+          description: 제품 상세
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProductDetailResponse'
+        '404':
+          description: 제품을 찾을 수 없음
+  /products/{productId}/regulatory:
+    get:
+      tags: [규제·보험]
+      summary: 규제 및 보험 프로필 조회
+      description: FDA 상태, HCPCS, CPT 메모, 보험 정책을 반환한다.
+      operationId: getRegulatoryProfile
+      parameters:
+        - $ref: '#/components/parameters/ProductIdParam'
+      responses:
+        '200':
+          description: 규제 프로필
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RegulatoryProfileResponse'
+        '404':
+          description: 데이터 없음
+  /products/{productId}/pricing-snapshots:
+    get:
+      tags: [가격·TCO]
+      summary: 가격 스냅샷 조회
+      description: 최근 N개의 가격/TCO 측정값을 시계열로 제공한다.
+      operationId: listPricingSnapshots
+      parameters:
+        - $ref: '#/components/parameters/ProductIdParam'
+        - in: query
+          name: limit
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 50
+            default: 5
+      responses:
+        '200':
+          description: 가격 스냅샷 목록
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PricingSnapshotListResponse'
+  /products/{productId}/community-mentions:
+    get:
+      tags: [커뮤니티]
+      summary: 커뮤니티 인용 조회
+      description: 제품 관련 소셜 인용을 플랫폼/토픽 기준으로 필터링해 반환한다.
+      operationId: listProductCommunityMentions
+      parameters:
+        - $ref: '#/components/parameters/ProductIdParam'
+        - in: query
+          name: platform
+          schema:
+            $ref: '#/components/schemas/CommunityPlatformEnum'
+        - in: query
+          name: topic
+          schema:
+            type: string
+          description: 토픽 태그 필터 (ROI, usability 등)
+        - in: query
+          name: limit
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+      responses:
+        '200':
+          description: 소셜 인용 목록
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CommunityMentionListResponse'
+  /chat/sessions:
+    post:
+      tags: [챗봇]
+      summary: 챗봇 세션 생성
+      description: 분석가가 질문을 제출하면 LLM이 컨텍스트 기반 답변과 레포트 추천을 반환한다.
+      operationId: createChatSession
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ChatSessionRequest'
+      responses:
+        '201':
+          description: 세션 생성 및 스트리밍 토큰 정보 반환
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChatSessionResponse'
+        '403':
+          description: 분석가 권한 필요
+  /chat/sessions/{sessionId}:
+    get:
+      tags: [챗봇]
+      summary: 챗봇 세션 로그 조회
+      description: 이전 질문과 답변, 외부 문서 사용 여부를 확인한다.
+      operationId: getChatSession
+      parameters:
+        - $ref: '#/components/parameters/ChatSessionIdParam'
+      responses:
+        '200':
+          description: 세션 상세
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChatSessionResponse'
+        '404':
+          description: 세션 없음
+  /reports:
+    post:
+      tags: [레포트]
+      summary: 레포트 생성 요청
+      description: 특정 제품 또는 비교군에 대한 Markdown 레포트를 생성하고 필요 시 PDF 변환을 예약한다.
+      operationId: createReport
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReportCreateRequest'
+      responses:
+        '202':
+          description: 레포트 생성이 큐에 등록되었음
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReportCreateResponse'
+  /reports/{reportId}:
+    get:
+      tags: [레포트]
+      summary: 레포트 조회
+      description: 생성된 Markdown/PDF 링크와 사용된 데이터 스냅샷을 반환한다.
+      operationId: getReport
+      parameters:
+        - $ref: '#/components/parameters/ReportIdParam'
+      responses:
+        '200':
+          description: 레포트 상세
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReportDetailResponse'
+        '404':
+          description: 레포트를 찾을 수 없음
+  /community-mentions/bulk:
+    post:
+      tags: [커뮤니티]
+      summary: 커뮤니티 인용 일괄 적재
+      description: ETL 파이프라인이 수집한 소셜 데이터를 일괄로 등록/업데이트한다.
+      operationId: bulkUpsertCommunityMentions
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CommunityMentionBulkRequest'
+      responses:
+        '207':
+          description: 일부 성공/실패 결과
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CommunityMentionBulkResponse'
+  /community-mentions:
+    get:
+      tags: [커뮤니티]
+      summary: 커뮤니티 인용 전체 검색
+      description: 플랫폼, 기간, 감성 점수 범위로 필터링해 인용을 조회한다.
+      operationId: searchCommunityMentions
+      parameters:
+        - in: query
+          name: platform
+          schema:
+            $ref: '#/components/schemas/CommunityPlatformEnum'
+        - in: query
+          name: startDate
+          schema:
+            type: string
+            format: date
+        - in: query
+          name: endDate
+          schema:
+            type: string
+            format: date
+        - in: query
+          name: sentimentGte
+          schema:
+            type: number
+            format: float
+        - in: query
+          name: sentimentLte
+          schema:
+            type: number
+            format: float
+        - in: query
+          name: cursor
+          schema:
+            type: string
+          description: 페이지네이션 커서
+        - in: query
+          name: limit
+          schema:
+            type: integer
+            default: 50
+            maximum: 200
+      responses:
+        '200':
+          description: 인용 검색 결과
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CommunityMentionSearchResponse'
+  /dashboard/overview:
+    get:
+      tags: [대시보드]
+      summary: 핵심 KPI 요약
+      description: 제품/경쟁사별 TCO 비교, 임상 근거 점수, 소셜 감성 평균을 묶어 반환한다.
+      operationId: getDashboardOverview
+      parameters:
+        - in: query
+          name: competitorIds
+          schema:
+            type: array
+            items:
+              type: string
+              format: uuid
+          style: form
+          explode: false
+      responses:
+        '200':
+          description: KPI 요약
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DashboardOverviewResponse'
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  parameters:
+    ProductIdParam:
+      name: productId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+      description: 제품 고유 ID
+    SessionIdParam:
+      name: sessionId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+      description: 업로드 세션 ID
+    ChatSessionIdParam:
+      name: sessionId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+      description: 챗봇 세션 ID
+    ReportIdParam:
+      name: reportId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+      description: 레포트 ID
+  schemas:
+    UploadSessionStartRequest:
+      type: object
+      required: [originalFilename, fileSizeBytes, sourceType]
+      properties:
+        originalFilename:
+          type: string
+          description: 업로드할 파일명
+        fileSizeBytes:
+          type: integer
+          maximum: 5242880
+          description: 파일 크기 (바이트, 최대 5MB)
+        sourceType:
+          type: string
+          enum: [csv, markdown]
+          description: 업로드 파일 유형
+        checksum:
+          type: string
+          description: 무결성 확인을 위한 SHA-256 해시 (선택)
+        parserVersion:
+          type: string
+          description: 강제 파서 버전 지정 시 사용
+    UploadSessionStartResponse:
+      type: object
+      required: [sessionId, uploadUrl]
+      properties:
+        sessionId:
+          type: string
+          format: uuid
+          description: 생성된 업로드 세션 ID
+        uploadUrl:
+          type: string
+          format: uri
+          description: Supabase Storage에 업로드할 서명 URL
+        expiresInSeconds:
+          type: integer
+          description: URL 만료 시간(초)
+    UploadSessionCompleteRequest:
+      type: object
+      required: [storagePath]
+      properties:
+        storagePath:
+          type: string
+          description: Supabase Storage에 저장된 경로
+        rowCount:
+          type: integer
+          description: 파싱된 총 행 수 (선택)
+        sourceMetadata:
+          type: object
+          description: MD frontmatter 등 추가 메타데이터
+    UploadSessionCompleteResponse:
+      type: object
+      required: [sessionId, status]
+      properties:
+        sessionId:
+          type: string
+          format: uuid
+        status:
+          type: string
+          enum: [queued, processing, completed, failed]
+          description: 파서 진행 상태
+        errors:
+          type: array
+          items:
+            $ref: '#/components/schemas/FieldError'
+          description: 필드 매핑 오류 목록
+        productUpsertedCount:
+          type: integer
+          description: 생성/업데이트된 제품 개수
+        competitorUpsertedCount:
+          type: integer
+          description: 갱신된 경쟁사 개수
+    FieldError:
+      type: object
+      properties:
+        field:
+          type: string
+        message:
+          type: string
+    ProductListResponse:
+      type: object
+      required: [items, page, pageSize, total]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/ProductSummary'
+        page:
+          type: integer
+        pageSize:
+          type: integer
+        total:
+          type: integer
+    ProductSummary:
+      type: object
+      required: [id, productName, competitorName, category]
+      properties:
+        id:
+          type: string
+          format: uuid
+        productName:
+          type: string
+        competitorName:
+          type: string
+        category:
+          type: string
+        subCategory:
+          type: string
+        technologyType:
+          type: string
+        remoteRehabSupport:
+          type: boolean
+        digitalMaturityScore:
+          type: integer
+        aiVisibilityScore:
+          type: integer
+        latestPrice:
+          $ref: '#/components/schemas/PriceAmount'
+        latestUpdateDate:
+          type: string
+          format: date
+    ProductDetailResponse:
+      type: object
+      required: [product, competitor]
+      properties:
+        product:
+          $ref: '#/components/schemas/ProductDetail'
+        competitor:
+          $ref: '#/components/schemas/CompetitorDetail'
+        latestPricing:
+          $ref: '#/components/schemas/PricingSnapshot'
+        regulatory:
+          $ref: '#/components/schemas/RegulatoryProfile'
+        clinicalEvidence:
+          $ref: '#/components/schemas/ClinicalEvidence'
+        marketSignal:
+          $ref: '#/components/schemas/MarketSignal'
+        tcoSummary:
+          $ref: '#/components/schemas/TcoSummary'
+    ProductDetail:
+      type: object
+      required: [id, productName, category]
+      properties:
+        id:
+          type: string
+          format: uuid
+        productName:
+          type: string
+        category:
+          type: string
+        subCategory:
+          type: string
+        intendedUse:
+          type: string
+        targetPatientGroup:
+          type: array
+          items:
+            type: string
+        useSetting:
+          type: string
+        technologyType:
+          type: string
+        roboticsFlag:
+          type: boolean
+        keySensors:
+          type: array
+          items:
+            type: string
+        aiFeatures:
+          type: string
+        gamificationLevel:
+          type: string
+        remoteRehabSupport:
+          type: boolean
+        uniqueAssistance:
+          type: string
+        complianceScore:
+          type: integer
+        keyFeaturesSummary:
+          type: string
+        lastReviewedAt:
+          type: string
+          format: date
+    CompetitorDetail:
+      type: object
+      required: [id, companyName]
+      properties:
+        id:
+          type: string
+          format: uuid
+        companyName:
+          type: string
+        hqCountry:
+          type: string
+        foundedYear:
+          type: integer
+        employeeCountBand:
+          type: string
+        distributionRegionTags:
+          type: array
+          items:
+            type: string
+        websiteUrl:
+          type: string
+        notes:
+          type: string
+    RegulatoryProfileResponse:
+      type: object
+      required: [productId, regulatory]
+      properties:
+        productId:
+          type: string
+          format: uuid
+        regulatory:
+          $ref: '#/components/schemas/RegulatoryProfile'
+    RegulatoryProfile:
+      type: object
+      required: [fdaStatus]
+      properties:
+        fdaStatus:
+          type: string
+        fdaSubmissionNumber:
+          type: string
+        udiDi:
+          type: string
+        regulationPathway:
+          type: string
+        fdaUncertaintyNotes:
+          type: string
+        hcpcsCandidate:
+          type: string
+        hcpcsConfirmed:
+          type: string
+        reimbursementConfidence:
+          type: integer
+        cptReferenceNote:
+          type: string
+        pdacPclLink:
+          type: string
+        payerPolicyNotes:
+          type: string
+        medicareCoverageFlag:
+          type: boolean
+        medicaidNotes:
+          type: string
+        stateSpecificConstraints:
+          type: string
+        dmeposFeeNonrural:
+          $ref: '#/components/schemas/PriceAmount'
+        dmeposFeeRural:
+          $ref: '#/components/schemas/PriceAmount'
+    PricingSnapshotListResponse:
+      type: object
+      required: [productId, snapshots]
+      properties:
+        productId:
+          type: string
+          format: uuid
+        snapshots:
+          type: array
+          items:
+            $ref: '#/components/schemas/PricingSnapshot'
+    PricingSnapshot:
+      type: object
+      required: [snapshotDate]
+      properties:
+        snapshotDate:
+          type: string
+          format: date
+        msrp:
+          $ref: '#/components/schemas/PriceAmount'
+        webPrice:
+          $ref: '#/components/schemas/PriceAmount'
+        pricingModel:
+          type: string
+        hwCostEst:
+          $ref: '#/components/schemas/PriceAmount'
+        swSubscriptionFee:
+          $ref: '#/components/schemas/PriceAmount'
+        initialSetupCost:
+          $ref: '#/components/schemas/PriceAmount'
+        annualConsumablesCost:
+          $ref: '#/components/schemas/PriceAmount'
+        maintenanceContractCost:
+          $ref: '#/components/schemas/PriceAmount'
+        supportContractCost:
+          $ref: '#/components/schemas/PriceAmount'
+        tcoEstimationLogic:
+          type: string
+        tco5yrLow:
+          $ref: '#/components/schemas/PriceAmount'
+        tco5yrHigh:
+          $ref: '#/components/schemas/PriceAmount'
+        priceLastVerifiedAt:
+          type: string
+          format: date-time
+        sourceUrl:
+          type: string
+    PriceAmount:
+      type: object
+      properties:
+        currency:
+          type: string
+          default: USD
+        amount:
+          type: number
+          format: float
+    ClinicalEvidence:
+      type: object
+      properties:
+        clinicalStudiesCount:
+          type: integer
+        evidenceLevel:
+          type: string
+        coreOutcomeMetrics:
+          type: array
+          items:
+            type: string
+        studyOutcomeSummary:
+          type: string
+        latestPublicationTitle:
+          type: string
+        latestPublicationYear:
+          type: integer
+        nihFundedFlag:
+          type: boolean
+        peerReviewedRatio:
+          type: number
+          format: float
+        sampleSizeMedian:
+          type: integer
+        adverseEventNotes:
+          type: string
+        patientAdherenceNotes:
+          type: string
+    MarketSignal:
+      type: object
+      properties:
+        targetMarketB2B:
+          type: array
+          items:
+            type: string
+        distributionChannels:
+          type: array
+          items:
+            type: string
+        keyCustomers:
+          type: array
+          items:
+            type: string
+        salesModel:
+          type: string
+        marketingPositioning:
+          type: string
+        contentFocus:
+          type: array
+          items:
+            type: string
+        geoKeywordFocus:
+          type: array
+          items:
+            type: string
+        seoRankScore:
+          type: integer
+        digitalCampaignExamples:
+          type: string
+        socialProofQuotes:
+          type: string
+        analystMentions:
+          type: string
+        competitorRoiClaims:
+          type: string
+        latestUpdateDate:
+          type: string
+          format: date
+    TcoSummary:
+      type: object
+      properties:
+        fiveYearTcoLow:
+          $ref: '#/components/schemas/PriceAmount'
+        fiveYearTcoHigh:
+          $ref: '#/components/schemas/PriceAmount'
+        assumptions:
+          type: array
+          items:
+            type: string
+    CommunityPlatformEnum:
+      type: string
+      enum: [twitter, reddit, facebook, other]
+    CommunityMentionListResponse:
+      type: object
+      required: [productId, items]
+      properties:
+        productId:
+          type: string
+          format: uuid
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/CommunityMention'
+    CommunityMentionSearchResponse:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/CommunityMention'
+        nextCursor:
+          type: string
+          nullable: true
+    CommunityMention:
+      type: object
+      required: [id, platform, quoteExcerpt, permalinkUrl]
+      properties:
+        id:
+          type: string
+          format: uuid
+        productId:
+          type: string
+          format: uuid
+          nullable: true
+        competitorId:
+          type: string
+          format: uuid
+          nullable: true
+        platform:
+          $ref: '#/components/schemas/CommunityPlatformEnum'
+        sourceType:
+          type: string
+          enum: [post, comment, reply]
+        communityName:
+          type: string
+        authorHandle:
+          type: string
+        authorRole:
+          type: string
+        language:
+          type: string
+        quoteExcerpt:
+          type: string
+        quoteContext:
+          type: string
+        topicTags:
+          type: array
+          items:
+            type: string
+        sentimentScore:
+          type: number
+          format: float
+        engagementLikes:
+          type: integer
+        engagementComments:
+          type: integer
+        engagementShares:
+          type: integer
+        firstPublishedAt:
+          type: string
+          format: date-time
+        capturedAt:
+          type: string
+          format: date-time
+        permalinkUrl:
+          type: string
+        moderationFlag:
+          type: boolean
+        complianceNotes:
+          type: string
+        quoteUseCase:
+          type: string
+        sourceSnapshotPath:
+          type: string
+    CommunityMentionBulkRequest:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          minItems: 1
+          maxItems: 500
+          items:
+            $ref: '#/components/schemas/CommunityMentionUpsert'
+    CommunityMentionUpsert:
+      type: object
+      required: [externalPostId, platform, quoteExcerpt, permalinkUrl]
+      properties:
+        externalPostId:
+          type: string
+        platform:
+          $ref: '#/components/schemas/CommunityPlatformEnum'
+        productId:
+          type: string
+          format: uuid
+          nullable: true
+        competitorId:
+          type: string
+          format: uuid
+          nullable: true
+        sourceType:
+          type: string
+          enum: [post, comment, reply]
+        communityName:
+          type: string
+        authorHandle:
+          type: string
+        authorRole:
+          type: string
+        language:
+          type: string
+        quoteExcerpt:
+          type: string
+        quoteContext:
+          type: string
+        topicTags:
+          type: array
+          items:
+            type: string
+        sentimentScore:
+          type: number
+          format: float
+        engagementLikes:
+          type: integer
+        engagementComments:
+          type: integer
+        engagementShares:
+          type: integer
+        firstPublishedAt:
+          type: string
+          format: date-time
+        capturedAt:
+          type: string
+          format: date-time
+        permalinkUrl:
+          type: string
+        moderationFlag:
+          type: boolean
+        complianceNotes:
+          type: string
+        quoteUseCase:
+          type: string
+        sourceSnapshotPath:
+          type: string
+    CommunityMentionBulkResponse:
+      type: object
+      required: [results]
+      properties:
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/CommunityMentionBulkResult'
+    CommunityMentionBulkResult:
+      type: object
+      properties:
+        externalPostId:
+          type: string
+        status:
+          type: string
+          enum: [created, updated, skipped, failed]
+        message:
+          type: string
+    ChatSessionRequest:
+      type: object
+      required: [question]
+      properties:
+        question:
+          type: string
+          description: 분석가 질문 전문
+        productId:
+          type: string
+          format: uuid
+          description: 특정 제품 컨텍스트 요청 시 지정
+        includeExternalDocs:
+          type: boolean
+          default: true
+          description: 외부 문서(규제 PDF, 커뮤니티 인용) 포함 여부
+        followUpIntent:
+          type: string
+          description: 이전 세션 후속 질문인지 여부 표시
+    ChatSessionResponse:
+      type: object
+      required: [sessionId, answer]
+      properties:
+        sessionId:
+          type: string
+          format: uuid
+        answer:
+          type: string
+          description: 요약된 최종 답변 (Markdown)
+        citedSources:
+          type: array
+          items:
+            $ref: '#/components/schemas/CitedSource'
+        latencyMs:
+          type: integer
+        modelEngine:
+          type: string
+        includesExternalDocs:
+          type: boolean
+        followUpSuggestions:
+          type: array
+          items:
+            type: string
+    CitedSource:
+      type: object
+      required: [title, url]
+      properties:
+        title:
+          type: string
+        url:
+          type: string
+        sourceType:
+          type: string
+          enum: [regulatory, pricing, clinical, community, internal]
+        excerpt:
+          type: string
+    ReportCreateRequest:
+      type: object
+      required: [reportType]
+      properties:
+        reportType:
+          type: string
+          enum: [product-summary, roi-comparison, regulatory-brief, community-digest]
+        primaryProductId:
+          type: string
+          format: uuid
+        comparisonProductIds:
+          type: array
+          items:
+            type: string
+            format: uuid
+        includeExternalDocs:
+          type: boolean
+          default: true
+        deliverables:
+          type: array
+          items:
+            type: string
+            enum: [markdown, pdf]
+        notes:
+          type: string
+          description: 추가 프롬프트나 강조 포인트
+    ReportCreateResponse:
+      type: object
+      required: [reportId, status]
+      properties:
+        reportId:
+          type: string
+          format: uuid
+        status:
+          type: string
+          enum: [queued, generating, completed]
+        estimatedReadyAt:
+          type: string
+          format: date-time
+    ReportDetailResponse:
+      type: object
+      required: [reportId, status]
+      properties:
+        reportId:
+          type: string
+          format: uuid
+        status:
+          type: string
+          enum: [queued, generating, completed, failed]
+        reportType:
+          type: string
+        generatedAt:
+          type: string
+          format: date-time
+        markdownUrl:
+          type: string
+        pdfUrl:
+          type: string
+        citedProducts:
+          type: array
+          items:
+            type: string
+            format: uuid
+        citedSources:
+          type: array
+          items:
+            $ref: '#/components/schemas/CitedSource'
+        generationLogs:
+          type: array
+          items:
+            type: string
+    DashboardOverviewResponse:
+      type: object
+      required: [generatedAt, competitors]
+      properties:
+        generatedAt:
+          type: string
+          format: date-time
+        competitors:
+          type: array
+          items:
+            $ref: '#/components/schemas/DashboardCompetitorItem'
+    DashboardCompetitorItem:
+      type: object
+      required: [competitorId, companyName]
+      properties:
+        competitorId:
+          type: string
+          format: uuid
+        companyName:
+          type: string
+        productCount:
+          type: integer
+        avgTco:
+          $ref: '#/components/schemas/PriceAmount'
+        avgEvidenceLevel:
+          type: string
+        avgSentimentScore:
+          type: number
+          format: float
+        topTopics:
+          type: array
+          items:
+            type: string
+        alertFlags:
+          type: array
+          items:
+            type: string
